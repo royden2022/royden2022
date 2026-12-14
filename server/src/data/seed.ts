@@ -24,14 +24,33 @@ const sample = {
   findings: [] as Finding[],
 };
 
-const e1: Engagement = { id: randomUUID(), name: "Q4 External Network VAPT", client: "Internal", type: "network", scope: ["203.0.113.0/26", "vpn.example.gov"], status: "reporting", startDate: daysAgo(18), endDate: daysAgo(4), lead: "Lead Pentester" };
-const e2: Engagement = { id: randomUUID(), name: "Citizen Portal Web App Pentest", client: "Internal", type: "web_app", scope: ["https://portal.example.gov"], status: "in_progress", startDate: daysAgo(6), lead: "Lead Pentester" };
-const e3: Engagement = { id: randomUUID(), name: "Cloud Configuration Review", client: "Agency A", type: "cloud", scope: ["AWS account 1111-2222-3333"], status: "planning", startDate: daysAgo(-3), lead: "TBD" };
+const e1: Engagement = { id: randomUUID(), name: "Q4 External Network VAPT", client: "Internal", type: "network", scope: ["203.0.113.0/26", "vpn.example.gov"], status: "reporting", startDate: daysAgo(18), endDate: daysAgo(4), lead: "Lead Pentester", summary: "The external perimeter was assessed over two weeks. One critical issue on the VPN appliance exposes the internal network to unauthenticated remote compromise and should be remediated immediately. Remaining issues are configuration weaknesses on supporting services." };
+const e2: Engagement = { id: randomUUID(), name: "Citizen Portal Web App Pentest", client: "Internal", type: "web_app", scope: ["https://portal.example.gov"], status: "in_progress", startDate: daysAgo(6), lead: "Lead Pentester", summary: "" };
+const e3: Engagement = { id: randomUUID(), name: "Cloud Configuration Review", client: "Agency A", type: "cloud", scope: ["AWS account 1111-2222-3333"], status: "planning", startDate: daysAgo(-3), lead: "TBD", summary: "" };
 sample.engagements.push(e1, e2, e3);
 
 const f = (engagementId: string, title: string, severity: Finding["severity"], cvss: number, affected: string, cwe: string, recommendation: string, status: Finding["status"] = "open", d = 3): Finding => ({
   id: randomUUID(), engagementId, title, severity, cvss, affected, cwe, recommendation, status, discoveredAt: daysAgo(d),
+  description: SAMPLE_TEXT[title]?.[0] ?? "", evidence: SAMPLE_TEXT[title]?.[1] ?? "",
 });
+const SAMPLE_TEXT: Record<string, [string, string]> = {
+  "VPN appliance vulnerable to known RCE": [
+    "The internet-facing VPN appliance runs a firmware version affected by a publicly disclosed, unauthenticated remote code execution vulnerability. Exploit code is publicly available and the flaw is known to be exploited in the wild.",
+    "Version banner returned by the appliance login page matched an affected release. Exploitation was not attempted, per the rules of engagement.",
+  ],
+  "SQL injection in search parameter": [
+    "The q parameter of the search API is concatenated into a SQL statement without parameterisation. An unauthenticated attacker can read arbitrary data from the application database.",
+    "GET /api/search?q=test'+AND+1=1--  returns results\nGET /api/search?q=test'+AND+1=2--  returns no results\nBoolean-based blind injection confirmed; database version enumerated.",
+  ],
+  "IDOR on document download": [
+    "Document downloads are authorised only by possession of the numeric document ID. Any authenticated user can retrieve other citizens' documents by changing the ID.",
+    "As test user A, requesting /documents/10452 (owned by test user B) returned HTTP 200 with the document contents.",
+  ],
+  "Stored XSS in feedback form": [
+    "Feedback messages are rendered in the staff back-office without output encoding, allowing script execution in an administrator's browser session.",
+    "Payload <img src=x onerror=alert(document.domain)> submitted via /feedback executed when the message was opened in the admin view.",
+  ],
+};
 sample.findings.push(
   f(e1.id, "VPN appliance vulnerable to known RCE", "critical", 9.8, "vpn.example.gov", "CWE-787", "Upgrade firmware to the vendor's fixed release", "open", 15),
   f(e1.id, "SSH exposed with password authentication", "medium", 5.3, "203.0.113.12", "CWE-307", "Restrict SSH to bastion; key-based auth only", "remediated", 14),
@@ -54,11 +73,11 @@ export function seedDemoData() {
       for (const r of sample.risks) ins.run({ dueDate: null, ...r });
     }
     if (count("engagements") === 0) {
-      const insE = db.prepare(`INSERT INTO engagements (id, name, client, type, scope, status, start_date, end_date, lead)
-        VALUES (@id, @name, @client, @type, @scope, @status, @startDate, @endDate, @lead)`);
+      const insE = db.prepare(`INSERT INTO engagements (id, name, client, type, scope, status, start_date, end_date, lead, summary)
+        VALUES (@id, @name, @client, @type, @scope, @status, @startDate, @endDate, @lead, @summary)`);
       for (const e of sample.engagements) insE.run({ endDate: null, ...e, scope: JSON.stringify(e.scope) });
-      const insF = db.prepare(`INSERT INTO findings (id, engagement_id, title, severity, cvss, cwe, affected, status, recommendation, discovered_at)
-        VALUES (@id, @engagementId, @title, @severity, @cvss, @cwe, @affected, @status, @recommendation, @discoveredAt)`);
+      const insF = db.prepare(`INSERT INTO findings (id, engagement_id, title, severity, cvss, cwe, affected, status, recommendation, description, evidence, discovered_at)
+        VALUES (@id, @engagementId, @title, @severity, @cvss, @cwe, @affected, @status, @recommendation, @description, @evidence, @discoveredAt)`);
       for (const f of sample.findings) insF.run({ cwe: null, ...f });
     }
   })();

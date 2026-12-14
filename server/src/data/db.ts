@@ -101,6 +101,12 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX audit_at ON audit_log(at);
   `,
+  // v2: narrative fields for VAPT reports
+  `
+  ALTER TABLE findings ADD COLUMN description TEXT NOT NULL DEFAULT '';
+  ALTER TABLE findings ADD COLUMN evidence TEXT NOT NULL DEFAULT '';
+  ALTER TABLE engagements ADD COLUMN summary TEXT NOT NULL DEFAULT '';
+  `,
 ];
 
 // Apply pending migrations, tracked by SQLite's user_version.

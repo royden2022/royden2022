@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { Fragment, useState, type FormEvent } from "react";
 import { Card, SeverityBars, SevBadge, StatusPill } from "../components/ui";
 import { api, fmtDate, label, SEVERITIES, useApi, type Severity } from "../lib/api";
 import { useAuth } from "../lib/auth";
@@ -13,6 +13,7 @@ interface Engagement {
   startDate: string;
   endDate?: string;
   lead: string;
+  summary: string;
   findingCount: number;
   bySeverity: Record<string, number>;
 }
@@ -26,6 +27,8 @@ interface Finding {
   affected: string;
   status: string;
   recommendation: string;
+  description: string;
+  evidence: string;
   discoveredAt: string;
 }
 
@@ -43,6 +46,7 @@ export default function Vapt() {
   const [err, setErr] = useState<string>();
   const guard = (p: Promise<unknown>) => p.then(() => (setErr(undefined), true), (ex: Error) => (setErr(ex.message), false));
   const current = engagements.find((e) => e.id === selected);
+  const [expanded, setExpanded] = useState<string>();
   const openCounts = findings.filter((f) => f.status !== "remediated").reduce<Record<string, number>>((m, f) => ((m[f.severity] = (m[f.severity] ?? 0) + 1), m), {});
 
   async function addEngagement(e: FormEvent<HTMLFormElement>) {
@@ -59,6 +63,13 @@ export default function Vapt() {
     setForm(undefined);
     reloadF();
     reloadE();
+  }
+  async function saveEngagement(id: string, body: Partial<Engagement>) {
+    if (await guard(api(`/engagements/${id}`, { method: "PATCH", body: JSON.stringify(body) }))) reloadE();
+  }
+  async function saveFinding(e: FormEvent<HTMLFormElement>, id: string) {
+    e.preventDefault();
+    if (await guard(api(`/findings/${id}`, { method: "PATCH", body: JSON.stringify(Object.fromEntries(new FormData(e.currentTarget))) }))) reloadF();
   }
   async function setStatus(id: string, status: string) {
     await guard(api(`/findings/${id}`, { method: "PATCH", body: JSON.stringify({ status }) }));
@@ -100,6 +111,8 @@ export default function Vapt() {
             <label>CVSS v3.1 base score<input type="number" name="cvss" min={0} max={10} step={0.1} required /></label>
             <label>CWE<input name="cwe" placeholder="CWE-79" /></label>
             <label className="wide">Affected asset / endpoint<input name="affected" required /></label>
+            <label className="wide">Description and impact<textarea name="description" rows={3} /></label>
+            <label className="wide">Evidence / steps to reproduce<textarea name="evidence" rows={4} className="mono" /></label>
             <label className="wide">Recommendation<textarea name="recommendation" rows={2} /></label>
             <div className="wide"><button type="submit">Add finding</button></div>
           </form>
@@ -132,13 +145,50 @@ export default function Vapt() {
         </Card>
       </div>
 
+      {current && (
+        <Card
+          title={`Report — ${current.name}`}
+          actions={
+            <a className="button" href={`/api/engagements/${current.id}/report.pdf`} download>
+              ⤓ Download PDF report
+            </a>
+          }
+        >
+          <p className="muted small">
+            The PDF includes a cover page, executive summary, scope and methodology, a findings summary, detailed findings with evidence, and
+            severity definitions. It is marked confidential, and each download is recorded in the audit log.
+          </p>
+          {canEdit ? (
+            <form className="form" key={current.id} onSubmit={(e) => {
+              e.preventDefault();
+              const fd = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
+              saveEngagement(current.id, { summary: fd.summary, status: fd.status, endDate: fd.endDate || undefined });
+            }}>
+              <label>Engagement status
+                <select name="status" defaultValue={current.status}>
+                  {["planning", "in_progress", "reporting", "completed"].map((s) => <option key={s} value={s}>{label(s)}</option>)}
+                </select>
+              </label>
+              <label>End date<input type="date" name="endDate" defaultValue={current.endDate?.slice(0, 10)} /></label>
+              <label className="wide">Executive summary (left blank, the report writes one from the findings)
+                <textarea name="summary" rows={4} defaultValue={current.summary} placeholder="Overall conclusion for management: what was tested, the most important risks, and what to do first." />
+              </label>
+              <div className="wide"><button type="submit" className="secondary">Save report details</button></div>
+            </form>
+          ) : (
+            current.summary && <p className="prewrap">{current.summary}</p>
+          )}
+        </Card>
+      )}
+
       <Card title={`Findings ${current ? `— ${current.name}` : ""} (${findings.length})`}>
         <div className="table-wrap">
           <table>
-            <thead><tr><th>Severity</th><th>CVSS</th><th>Finding</th><th>Affected</th><th>CWE</th><th>Status</th></tr></thead>
+            <thead><tr><th>Severity</th><th>CVSS</th><th>Finding</th><th>Affected</th><th>CWE</th><th>Status</th><th /></tr></thead>
             <tbody>
               {findings.map((f) => (
-                <tr key={f.id}>
+                <Fragment key={f.id}>
+                <tr>
                   <td><SevBadge sev={f.severity} /></td>
                   <td className="num"><b>{f.cvss.toFixed(1)}</b></td>
                   <td><div>{f.title}</div><div className="muted small">{f.recommendation}</div></td>
@@ -153,7 +203,33 @@ export default function Vapt() {
                       <StatusPill value={f.status} />
                     )}
                   </td>
+                  <td>
+                    <button className="link small" onClick={() => setExpanded(expanded === f.id ? undefined : f.id)} aria-expanded={expanded === f.id}>
+                      {expanded === f.id ? "Hide" : "Details"}
+                    </button>
+                  </td>
                 </tr>
+                {expanded === f.id && (
+                  <tr className="detail-row">
+                    <td colSpan={7}>
+                      {canEdit ? (
+                        <form className="form" onSubmit={(e) => saveFinding(e, f.id)}>
+                          <label className="wide">Description and impact<textarea name="description" rows={3} defaultValue={f.description} /></label>
+                          <label className="wide">Evidence / steps to reproduce<textarea name="evidence" rows={4} className="mono" defaultValue={f.evidence} /></label>
+                          <label className="wide">Recommendation<textarea name="recommendation" rows={2} defaultValue={f.recommendation} /></label>
+                          <div className="wide"><button type="submit" className="secondary sm">Save finding</button></div>
+                        </form>
+                      ) : (
+                        <div className="finding-detail">
+                          <h3>Description</h3><p className="prewrap">{f.description || "—"}</p>
+                          <h3>Evidence</h3><pre>{f.evidence || "—"}</pre>
+                          <h3>Recommendation</h3><p className="prewrap">{f.recommendation || "—"}</p>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
               ))}
             </tbody>
           </table>

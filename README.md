@@ -6,7 +6,7 @@ Cyber security assessment dashboard covering three services:
 |---|---|
 | **Risk Assessment** | Risk register scored on a 5×5 likelihood × impact matrix, interactive heat map, treatment tracking. |
 | **SOC Dashboard** | Alert queue aggregated from SIEM and EDR platforms through **MCP connectors**, severity and MITRE ATT&CK breakdowns, auto-refresh. |
-| **VAPT & Pen Testing** | Engagements (scope, type, lead, status) and findings rated by CVSS v3.1, with CWE and remediation status. |
+| **VAPT & Pen Testing** | Engagements (scope, type, lead, status) and findings rated by CVSS v3.1, with CWE, description, evidence and remediation status. One-click **PDF report** per engagement. |
 
 ## Stack
 
@@ -23,6 +23,20 @@ npm run dev          # API on :4000, dashboard on http://localhost:5173
 On first start the API creates the database (`server/data/rhr.db`) and a first administrator, `admin@rhr.local`, and prints a **one-time temporary password** to the console. Sign in with it and you will be asked to choose a new password. Set `RHR_ADMIN_EMAIL` / `RHR_ADMIN_PASSWORD` to choose these yourself. See `server/.env.example` for all settings.
 
 Without any connector configured the SOC page runs on **demo data**. Production build: `npm run build && npm start` (the API then serves the dashboard on :4000).
+
+## VAPT PDF reports
+
+Select an engagement on the VAPT page and click **Download PDF report** (or `GET /api/engagements/:id/report.pdf`). The report is generated on the server with PDFKit and contains:
+
+1. Cover page with engagement details and a confidentiality notice
+2. Contents with page numbers
+3. Executive summary — overall risk rating (highest open severity), findings by severity, priority actions and remediation status. Uses the summary written on the engagement, or writes one from the findings if it is blank
+4. Scope and methodology — authorised targets, testing period, methodology for the engagement type (OWASP WSTG, PTES, NIST SP 800-115, CIS, MITRE ATT&CK), limitations
+5. Findings summary table (IDs F-01, F-02, … ordered by severity and CVSS)
+6. Detailed findings — CVSS, CWE, affected asset, status, description, evidence and recommendation
+7. Appendix — severity definitions with suggested remediation timelines, and status definitions
+
+Every page carries a CONFIDENTIAL header and a page X of Y footer. Any signed-in user who can see the findings can download the report, and each download is written to the audit log. The built-in fonts cover Latin text (including ñ, é); characters from other scripts print as "?" unless a Unicode font is registered in `server/src/report.ts`.
 
 ## Users, roles and security
 
@@ -69,7 +83,8 @@ The example config enables `mock-siem` (`server/examples/mock-siem-mcp.ts`) to e
 | GET | `/api/soc/alerts`, PATCH `/api/soc/alerts/:id` | Aggregated alerts (`mode: live \| demo`), triage status |
 | GET | `/api/connectors`, POST `/api/connectors/:id/reconnect` | Connector status |
 | POST | `/api/connectors/:id/tools/:tool` | Call a connector tool directly |
-| GET/POST | `/api/engagements`, POST `/api/engagements/:id/findings` | VAPT engagements & findings |
+| GET/POST | `/api/engagements`, PATCH `/api/engagements/:id`, POST `/api/engagements/:id/findings` | VAPT engagements & findings |
+| GET | `/api/engagements/:id/report.pdf` | PDF report for an engagement |
 | GET | `/api/findings?engagementId=`, PATCH `/api/findings/:id` | Findings |
 
 All endpoints except `/api/auth/login` and `/api/health` require a session.

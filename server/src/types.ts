@@ -45,6 +45,8 @@ export interface Engagement {
   startDate: string;
   endDate?: string;
   lead: string;
+  /** Executive summary written by the tester; used in the PDF report. */
+  summary: string;
 }
 export interface Finding {
   id: string;
@@ -56,5 +58,8 @@ export interface Finding {
   affected: string;
   status: "open" | "remediated" | "retest" | "risk_accepted";
   recommendation: string;
+  description: string;
+  /** Proof of concept / steps to reproduce. */
+  evidence: string;
   discoveredAt: string;
 }

@@ -169,3 +169,13 @@ td.details { max-width: 380px; overflow-wrap: anywhere; color: var(--text-second
 .st-active { color: var(--good); }
 .st-disabled { color: var(--text-secondary); text-decoration: line-through; }
 .filters input { width: 260px; }
+
+/* VAPT report */
+a.button { display: inline-block; background: var(--accent); color: #fff; border-radius: 8px; padding: 8px 14px; font-weight: 600; white-space: nowrap; }
+a.button:hover { filter: brightness(1.1); }
+.prewrap { white-space: pre-wrap; }
+textarea.mono { font-family: ui-monospace, "JetBrains Mono", Menlo, monospace; font-size: 12.5px; }
+tr.detail-row > td { background: var(--surface-2); }
+.finding-detail h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-secondary); margin: 10px 0 4px; }
+.finding-detail p { margin: 0; }
+.finding-detail pre { margin: 0; white-space: pre-wrap; background: var(--surface-1); border: 1px solid var(--border); border-radius: 6px; padding: 10px; font-size: 12.5px; }

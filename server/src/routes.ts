@@ -4,6 +4,7 @@ import { z } from "zod";
 import { db, now } from "./data/db.js";
 import { demoAlerts, riskLevel, riskScore } from "./data/seed.js";
 import { connectors } from "./mcp/connectorManager.js";
+import { renderEngagementReport } from "./report.js";
 import {
   audit, clearLoginFailures, createSession, destroySession, destroyUserSessions, dummyVerify, hashPassword, loginLocked,
   passwordProblem, readCookie, recordLoginFailure, requireAuth, requirePermission, ROLE_PERMISSIONS, ROLES, SESSION_COOKIE,
@@ -28,12 +29,13 @@ const toRisk = (r: Row): Risk => ({
 const toEngagement = (r: Row): Engagement => ({
   id: r.id as string, name: r.name as string, client: r.client as string, type: r.type as Engagement["type"],
   scope: JSON.parse(r.scope as string), status: r.status as Engagement["status"], startDate: r.start_date as string,
-  endDate: (r.end_date as string) ?? undefined, lead: r.lead as string,
+  endDate: (r.end_date as string) ?? undefined, lead: r.lead as string, summary: (r.summary as string) ?? "",
 });
 const toFinding = (r: Row): Finding => ({
   id: r.id as string, engagementId: r.engagement_id as string, title: r.title as string, severity: r.severity as Severity,
   cvss: r.cvss as number, cwe: (r.cwe as string) ?? undefined, affected: r.affected as string, status: r.status as Finding["status"],
-  recommendation: r.recommendation as string, discoveredAt: r.discovered_at as string,
+  recommendation: r.recommendation as string, description: (r.description as string) ?? "", evidence: (r.evidence as string) ?? "",
+  discoveredAt: r.discovered_at as string,
 });
 const allRisks = () => (db.prepare("SELECT * FROM risks").all() as Row[]).map(toRisk);
 const allFindings = () => (db.prepare("SELECT * FROM findings").all() as Row[]).map(toFinding);
@@ -270,7 +272,9 @@ const EngagementInput = z.object({
   startDate: z.string().min(1).max(40),
   endDate: z.string().max(40).optional().transform((v) => v || undefined),
   lead: z.string().min(1).max(200),
+  summary: z.string().max(10000).default(""),
 });
+const ENGAGEMENT_COLS = { name: "name", client: "client", type: "type", status: "status", startDate: "start_date", endDate: "end_date", lead: "lead", summary: "summary" };
 const FindingInput = z.object({
   title: z.string().min(3).max(300),
   severity: z.enum(["critical", "high", "medium", "low", "info"]),
@@ -279,8 +283,10 @@ const FindingInput = z.object({
   affected: z.string().min(1).max(500),
   status: z.enum(["open", "remediated", "retest", "risk_accepted"]).default("open"),
   recommendation: z.string().max(4000).default(""),
+  description: z.string().max(10000).default(""),
+  evidence: z.string().max(20000).default(""),
 });
-const FINDING_COLS = { title: "title", severity: "severity", cvss: "cvss", cwe: "cwe", affected: "affected", status: "status", recommendation: "recommendation" };
+const FINDING_COLS = { title: "title", severity: "severity", cvss: "cvss", cwe: "cwe", affected: "affected", status: "status", recommendation: "recommendation", description: "description", evidence: "evidence" };
 
 api.get("/engagements", (_req, res) => {
   const findings = allFindings();
@@ -294,11 +300,35 @@ api.get("/engagements", (_req, res) => {
 api.post("/engagements", requirePermission("vapt:write"), (req, res) => {
   const e = EngagementInput.parse(req.body);
   const id = randomUUID();
-  db.prepare(`INSERT INTO engagements (id, name, client, type, scope, status, start_date, end_date, lead, created_by) VALUES (?,?,?,?,?,?,?,?,?,?)`)
-    .run(id, e.name, e.client, e.type, JSON.stringify(e.scope), e.status, e.startDate, e.endDate ?? null, e.lead, req.user!.id);
+  db.prepare(`INSERT INTO engagements (id, name, client, type, scope, status, start_date, end_date, lead, summary, created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
+    .run(id, e.name, e.client, e.type, JSON.stringify(e.scope), e.status, e.startDate, e.endDate ?? null, e.lead, e.summary, req.user!.id);
   audit(req, "engagement_created", "engagement", id, { name: e.name });
   res.status(201).json(toEngagement(db.prepare("SELECT * FROM engagements WHERE id = ?").get(id) as Row));
 });
+api.patch("/engagements/:id", requirePermission("vapt:write"), (req, res) => {
+  const id = param(req, "id");
+  const { scope, ...patch } = EngagementInput.partial().parse(req.body);
+  const changed = updateRow("engagements", id, patch, ENGAGEMENT_COLS) + (scope ? db.prepare("UPDATE engagements SET scope = ? WHERE id = ?").run(JSON.stringify(scope), id).changes : 0);
+  if (!changed && !db.prepare("SELECT 1 FROM engagements WHERE id = ?").get(id)) return void res.status(404).json({ error: "Not found" });
+  audit(req, "engagement_updated", "engagement", id, { ...patch, summary: patch.summary !== undefined ? "(edited)" : undefined, scope });
+  res.json(toEngagement(db.prepare("SELECT * FROM engagements WHERE id = ?").get(id) as Row));
+});
+
+/** PDF report. Readable by any signed-in user (same as the findings view); every download is audited. */
+api.get("/engagements/:id/report.pdf", (req, res) => {
+  const id = param(req, "id");
+  const row = db.prepare("SELECT * FROM engagements WHERE id = ?").get(id) as Row | undefined;
+  if (!row) return void res.status(404).json({ error: "Engagement not found" });
+  const engagement = toEngagement(row);
+  const findings = (db.prepare("SELECT * FROM findings WHERE engagement_id = ?").all(id) as Row[]).map(toFinding);
+  const safeName = engagement.name.replace(/[^A-Za-z0-9-]+/g, "_").slice(0, 80);
+  res.setHeader("Content-Type", "application/pdf");
+  res.setHeader("Content-Disposition", `attachment; filename="RHR-VAPT-Report-${safeName}-${new Date().toISOString().slice(0, 10)}.pdf"`);
+  res.setHeader("Cache-Control", "no-store");
+  audit(req, "report_downloaded", "engagement", id, { findings: findings.length });
+  renderEngagementReport(engagement, findings, req.user!).pipe(res);
+});
+
 api.get("/findings", (req, res) => {
   const { engagementId } = req.query;
   const rows = engagementId
@@ -311,8 +341,8 @@ api.post("/engagements/:id/findings", requirePermission("vapt:write"), (req, res
   if (!db.prepare("SELECT 1 FROM engagements WHERE id = ?").get(engagementId)) return void res.status(404).json({ error: "Engagement not found" });
   const f = FindingInput.parse(req.body);
   const id = randomUUID();
-  db.prepare(`INSERT INTO findings (id, engagement_id, title, severity, cvss, cwe, affected, status, recommendation, discovered_at, created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
-    .run(id, engagementId, f.title, f.severity, f.cvss, f.cwe ?? null, f.affected, f.status, f.recommendation, now(), req.user!.id);
+  db.prepare(`INSERT INTO findings (id, engagement_id, title, severity, cvss, cwe, affected, status, recommendation, description, evidence, discovered_at, created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+    .run(id, engagementId, f.title, f.severity, f.cvss, f.cwe ?? null, f.affected, f.status, f.recommendation, f.description, f.evidence, now(), req.user!.id);
   audit(req, "finding_created", "finding", id, { title: f.title, severity: f.severity });
   res.status(201).json(toFinding(db.prepare("SELECT * FROM findings WHERE id = ?").get(id) as Row));
 });
