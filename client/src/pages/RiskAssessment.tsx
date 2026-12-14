@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Card, SevBadge, StatusPill } from "../components/ui";
 import { api, label, useApi, type Severity } from "../lib/api";
+import { useAuth } from "../lib/auth";
 
 interface Risk {
   id: string;
@@ -23,6 +24,9 @@ const CATEGORIES = ["Access Control", "Vulnerability Management", "Data Protecti
 
 export default function RiskAssessment() {
   const { data: risks = [], reload } = useApi<Risk[]>("/risks");
+  const { can } = useAuth();
+  const canEdit = can("risk:write");
+  const [err, setErr] = useState<string>();
   const [cell, setCell] = useState<{ l: number; i: number }>();
   const [hover, setHover] = useState<{ l: number; i: number }>();
   const [showForm, setShowForm] = useState(false);
@@ -31,12 +35,17 @@ export default function RiskAssessment() {
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    await api("/risks", { method: "POST", body: JSON.stringify(Object.fromEntries(new FormData(e.currentTarget))) });
-    setShowForm(false);
+    try {
+      await api("/risks", { method: "POST", body: JSON.stringify(Object.fromEntries(new FormData(e.currentTarget))) });
+      setShowForm(false);
+      setErr(undefined);
+    } catch (ex) {
+      return setErr((ex as Error).message);
+    }
     reload();
   }
   async function setStatus(id: string, status: string) {
-    await api(`/risks/${id}`, { method: "PATCH", body: JSON.stringify({ status }) });
+    await api(`/risks/${id}`, { method: "PATCH", body: JSON.stringify({ status }) }).catch((ex: Error) => setErr(ex.message));
     reload();
   }
 
@@ -47,8 +56,9 @@ export default function RiskAssessment() {
           <h1>Risk Assessment</h1>
           <p className="muted">Risk register scored on a 5×5 likelihood × impact matrix (ISO 27005 / NIST SP 800-30 style).</p>
         </div>
-        <button onClick={() => setShowForm((s) => !s)}>{showForm ? "Cancel" : "+ New risk"}</button>
+        {canEdit && <button onClick={() => setShowForm((s) => !s)}>{showForm ? "Cancel" : "+ New risk"}</button>}
       </div>
+      {err && <p className="error" role="alert">{err}</p>}
 
       {showForm && (
         <Card title="Register a risk">
@@ -136,9 +146,13 @@ export default function RiskAssessment() {
                   <td><SevBadge sev={r.level} /></td>
                   <td>{r.owner}</td>
                   <td>
-                    <select value={r.status} onChange={(e) => setStatus(r.id, e.target.value)} aria-label="Status">
-                      {["open", "mitigating", "accepted", "closed"].map((s) => <option key={s} value={s}>{label(s)}</option>)}
-                    </select>
+                    {canEdit ? (
+                      <select value={r.status} onChange={(e) => setStatus(r.id, e.target.value)} aria-label="Status">
+                        {["open", "mitigating", "accepted", "closed"].map((s) => <option key={s} value={s}>{label(s)}</option>)}
+                      </select>
+                    ) : (
+                      <StatusPill value={r.status} />
+                    )}
                   </td>
                 </tr>
               ))}

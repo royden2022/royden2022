@@ -1,7 +1,10 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Card, SeverityBars, SevBadge, Stat, StatusPill } from "../components/ui";
-import { fmtDate, label, SEVERITIES, useApi, type Severity } from "../lib/api";
+import { api, fmtDate, label, SEVERITIES, useApi, type Severity } from "../lib/api";
+import { useAuth } from "../lib/auth";
+
+const ALERT_STATUS = ["new", "triaging", "escalated", "resolved", "false_positive"];
 
 interface Alert {
   id: string;
@@ -19,6 +22,11 @@ export default function Soc() {
   const { data, error, reload } = useApi<{ mode: "demo" | "live"; alerts: Alert[] }>("/soc/alerts", 15_000);
   const [sev, setSev] = useState<Severity | "all">("all");
   const [cat, setCat] = useState<"all" | "siem" | "edr">("all");
+  const { can } = useAuth();
+  const canTriage = can("soc:write");
+  const [err, setErr] = useState<string>();
+  const triage = (id: string, status: string) =>
+    api(`/soc/alerts/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ status }) }).then(reload, (e: Error) => setErr(e.message));
   const alerts = data?.alerts ?? [];
   const filtered = useMemo(() => alerts.filter((a) => (sev === "all" || a.severity === sev) && (cat === "all" || a.category === cat)), [alerts, sev, cat]);
   const counts = (key: (a: Alert) => string) => filtered.reduce<Record<string, number>>((m, a) => ((m[key(a)] = (m[key(a)] ?? 0) + 1), m), {});
@@ -40,7 +48,7 @@ export default function Soc() {
           Showing <b>demo data</b> — no SIEM/EDR connector is connected. Configure one on the <Link to="/connectors">Connectors</Link> page.
         </div>
       )}
-      {error && <p className="error">{error}</p>}
+      {(error || err) && <p className="error">{error ?? err}</p>}
 
       <div className="filters">
         <label>Severity
@@ -84,7 +92,15 @@ export default function Soc() {
                   <td><span className="tag">{a.category.toUpperCase()}</span> {a.sourceName}</td>
                   <td className="mono">{a.host ?? "—"}</td>
                   <td>{a.mitreTactic ?? "—"}</td>
-                  <td><StatusPill value={a.status} /></td>
+                  <td>
+                    {canTriage ? (
+                      <select value={a.status} onChange={(e) => triage(a.id, e.target.value)} aria-label="Triage status">
+                        {ALERT_STATUS.map((s) => <option key={s} value={s}>{label(s)}</option>)}
+                      </select>
+                    ) : (
+                      <StatusPill value={a.status} />
+                    )}
+                  </td>
                   <td className="muted small">{fmtDate(a.timestamp)}</td>
                 </tr>
               ))}

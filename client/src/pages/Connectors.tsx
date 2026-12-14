@@ -1,5 +1,6 @@
 import { Card, StatusPill } from "../components/ui";
 import { api, fmtDate, useApi } from "../lib/api";
+import { useAuth } from "../lib/auth";
 
 interface Connector {
   id: string;
@@ -16,6 +17,7 @@ interface Connector {
 
 export default function Connectors() {
   const { data = [], reload } = useApi<Connector[]>("/connectors");
+  const { can } = useAuth();
   const reconnect = async (id: string) => {
     await api(`/connectors/${id}/reconnect`, { method: "POST" });
     reload();
@@ -60,7 +62,7 @@ export default function Connectors() {
                 </ul>
               </details>
             )}
-            {c.enabled && <button className="secondary" onClick={() => reconnect(c.id)}>Reconnect</button>}
+            {c.enabled && can("connectors:manage") && <button className="secondary" onClick={() => reconnect(c.id)}>Reconnect</button>}
           </Card>
         ))}
       </div>

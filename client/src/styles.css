@@ -141,3 +141,31 @@ td select { width: auto; padding: 4px 6px; font-size: 12.5px; }
 .tools { padding-left: 18px; line-height: 1.7; }
 details { margin: 10px 0; }
 summary { cursor: pointer; color: var(--text-secondary); }
+
+/* Auth */
+.auth-screen { min-height: 100vh; display: grid; place-items: center; padding: 24px; background: radial-gradient(ellipse at top, rgba(51, 140, 237, 0.12), transparent 60%), var(--bg); }
+.auth-card { width: 100%; max-width: 380px; background: var(--surface-1); border: 1px solid var(--border); border-radius: 14px; padding: 28px; display: flex; flex-direction: column; gap: 14px; }
+.auth-card.wide { max-width: 480px; }
+.auth-card label { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--text-secondary); }
+.brand.center { justify-content: center; }
+.center-text { text-align: center; margin: 0; }
+.success { color: var(--good); }
+button:disabled { opacity: 0.6; cursor: default; }
+button.sm { padding: 5px 10px; font-size: 12.5px; font-weight: 500; }
+.form.narrow { grid-template-columns: 1fr; max-width: 420px; }
+.form p { margin: 0; }
+
+.sidebar-foot { display: flex; flex-direction: column; gap: 10px; }
+.user-chip { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 8px; color: var(--text-primary); }
+.user-chip:hover, .user-chip.active { background: var(--surface-2); }
+.user-chip > span:last-child { display: flex; flex-direction: column; min-width: 0; }
+.user-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.avatar { width: 32px; height: 32px; border-radius: 50%; background: rgba(51, 140, 237, 0.2); color: var(--accent); display: grid; place-items: center; font-weight: 700; flex: none; }
+
+td.actions { white-space: nowrap; text-align: right; }
+td.actions button + button { margin-left: 6px; }
+.nowrap { white-space: nowrap; }
+td.details { max-width: 380px; overflow-wrap: anywhere; color: var(--text-secondary); }
+.st-active { color: var(--good); }
+.st-disabled { color: var(--text-secondary); text-decoration: line-through; }
+.filters input { width: 260px; }

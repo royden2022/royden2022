@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Card, SeverityBars, SevBadge, StatusPill } from "../components/ui";
 import { api, fmtDate, label, SEVERITIES, useApi, type Severity } from "../lib/api";
+import { useAuth } from "../lib/auth";
 
 interface Engagement {
   id: string;
@@ -37,26 +38,30 @@ export default function Vapt() {
   const [selected, setSelected] = useState<string>();
   const { data: findings = [], reload: reloadF } = useApi<Finding[]>(selected ? `/findings?engagementId=${selected}` : "/findings");
   const [form, setForm] = useState<"engagement" | "finding">();
+  const { can } = useAuth();
+  const canEdit = can("vapt:write");
+  const [err, setErr] = useState<string>();
+  const guard = (p: Promise<unknown>) => p.then(() => (setErr(undefined), true), (ex: Error) => (setErr(ex.message), false));
   const current = engagements.find((e) => e.id === selected);
   const openCounts = findings.filter((f) => f.status !== "remediated").reduce<Record<string, number>>((m, f) => ((m[f.severity] = (m[f.severity] ?? 0) + 1), m), {});
 
   async function addEngagement(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const fd = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
-    await api("/engagements", { method: "POST", body: JSON.stringify({ ...fd, scope: fd.scope.split(/[\n,]/).map((s) => s.trim()).filter(Boolean) }) });
+    if (!(await guard(api("/engagements", { method: "POST", body: JSON.stringify({ ...fd, scope: fd.scope.split(/[\n,]/).map((s) => s.trim()).filter(Boolean) }) })))) return;
     setForm(undefined);
     reloadE();
   }
   async function addFinding(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const fd = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
-    await api(`/engagements/${selected}/findings`, { method: "POST", body: JSON.stringify({ ...fd, severity: sevFromCvss(Number(fd.cvss)) }) });
+    if (!(await guard(api(`/engagements/${selected}/findings`, { method: "POST", body: JSON.stringify({ ...fd, severity: sevFromCvss(Number(fd.cvss)) }) })))) return;
     setForm(undefined);
     reloadF();
     reloadE();
   }
   async function setStatus(id: string, status: string) {
-    await api(`/findings/${id}`, { method: "PATCH", body: JSON.stringify({ status }) });
+    await guard(api(`/findings/${id}`, { method: "PATCH", body: JSON.stringify({ status }) }));
     reloadF();
   }
 
@@ -67,11 +72,12 @@ export default function Vapt() {
           <h1>VAPT &amp; Penetration Testing</h1>
           <p className="muted">Engagement tracking and findings management, rated with CVSS v3.1 severity bands.</p>
         </div>
-        <div className="row gap">
+        {canEdit && <div className="row gap">
           {selected && <button className="secondary" onClick={() => setForm(form === "finding" ? undefined : "finding")}>+ Finding</button>}
           <button onClick={() => setForm(form === "engagement" ? undefined : "engagement")}>+ Engagement</button>
-        </div>
+        </div>}
       </div>
+      {err && <p className="error" role="alert">{err}</p>}
 
       {form === "engagement" && (
         <Card title="New engagement">
@@ -139,9 +145,13 @@ export default function Vapt() {
                   <td className="mono">{f.affected}</td>
                   <td>{f.cwe ?? "—"}</td>
                   <td>
-                    <select value={f.status} onChange={(e) => setStatus(f.id, e.target.value)} aria-label="Status">
-                      {FINDING_STATUS.map((s) => <option key={s} value={s}>{label(s)}</option>)}
-                    </select>
+                    {canEdit ? (
+                      <select value={f.status} onChange={(e) => setStatus(f.id, e.target.value)} aria-label="Status">
+                        {FINDING_STATUS.map((s) => <option key={s} value={s}>{label(s)}</option>)}
+                      </select>
+                    ) : (
+                      <StatusPill value={f.status} />
+                    )}
                   </td>
                 </tr>
               ))}

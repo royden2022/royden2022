@@ -1,13 +1,14 @@
 import { randomUUID } from "node:crypto";
 import type { Engagement, Finding, Risk, SocAlert } from "../types.js";
+import { db } from "./db.js";
 
 /**
- * In-memory store seeded with sample data so the dashboard is usable on first run.
- * Swap for a real database (PostgreSQL, SQLite, ...) before production use.
+ * Sample data written to the database on first run (when the tables are empty),
+ * so the dashboard is usable immediately. Disable with RHR_SEED_DEMO=false.
  */
 const daysAgo = (d: number) => new Date(Date.now() - d * 86_400_000).toISOString();
 
-export const store = {
+const sample = {
   risks: [
     { id: randomUUID(), title: "Unpatched internet-facing VPN gateway", asset: "VPN Gateway", category: "Vulnerability Management", likelihood: 4, impact: 5, owner: "Network Team", status: "mitigating", treatment: "Apply vendor patch; enforce MFA", dueDate: daysAgo(-7), createdAt: daysAgo(20) },
     { id: randomUUID(), title: "Shared admin accounts on core servers", asset: "Domain Controllers", category: "Access Control", likelihood: 3, impact: 5, owner: "IT Ops", status: "open", treatment: "Implement PAM and named admin accounts", createdAt: daysAgo(15) },
@@ -26,12 +27,12 @@ export const store = {
 const e1: Engagement = { id: randomUUID(), name: "Q4 External Network VAPT", client: "Internal", type: "network", scope: ["203.0.113.0/26", "vpn.example.gov"], status: "reporting", startDate: daysAgo(18), endDate: daysAgo(4), lead: "Lead Pentester" };
 const e2: Engagement = { id: randomUUID(), name: "Citizen Portal Web App Pentest", client: "Internal", type: "web_app", scope: ["https://portal.example.gov"], status: "in_progress", startDate: daysAgo(6), lead: "Lead Pentester" };
 const e3: Engagement = { id: randomUUID(), name: "Cloud Configuration Review", client: "Agency A", type: "cloud", scope: ["AWS account 1111-2222-3333"], status: "planning", startDate: daysAgo(-3), lead: "TBD" };
-store.engagements.push(e1, e2, e3);
+sample.engagements.push(e1, e2, e3);
 
 const f = (engagementId: string, title: string, severity: Finding["severity"], cvss: number, affected: string, cwe: string, recommendation: string, status: Finding["status"] = "open", d = 3): Finding => ({
   id: randomUUID(), engagementId, title, severity, cvss, affected, cwe, recommendation, status, discoveredAt: daysAgo(d),
 });
-store.findings.push(
+sample.findings.push(
   f(e1.id, "VPN appliance vulnerable to known RCE", "critical", 9.8, "vpn.example.gov", "CWE-787", "Upgrade firmware to the vendor's fixed release", "open", 15),
   f(e1.id, "SSH exposed with password authentication", "medium", 5.3, "203.0.113.12", "CWE-307", "Restrict SSH to bastion; key-based auth only", "remediated", 14),
   f(e1.id, "Outdated OpenSSL on mail relay", "high", 7.5, "203.0.113.20", "CWE-1104", "Patch OpenSSL and restart services", "retest", 13),
@@ -42,6 +43,26 @@ store.findings.push(
   f(e2.id, "Verbose error messages disclose stack traces", "low", 3.7, "/api/*", "CWE-209", "Return generic errors in production", "open", 1),
   f(e2.id, "IDOR on document download", "high", 8.1, "/documents/{id}", "CWE-639", "Enforce object-level authorization checks", "open", 1),
 );
+
+export function seedDemoData() {
+  if (process.env.RHR_SEED_DEMO === "false") return;
+  const count = (t: string) => (db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get() as { n: number }).n;
+  db.transaction(() => {
+    if (count("risks") === 0) {
+      const ins = db.prepare(`INSERT INTO risks (id, title, asset, category, likelihood, impact, owner, status, treatment, due_date, created_at)
+        VALUES (@id, @title, @asset, @category, @likelihood, @impact, @owner, @status, @treatment, @dueDate, @createdAt)`);
+      for (const r of sample.risks) ins.run({ dueDate: null, ...r });
+    }
+    if (count("engagements") === 0) {
+      const insE = db.prepare(`INSERT INTO engagements (id, name, client, type, scope, status, start_date, end_date, lead)
+        VALUES (@id, @name, @client, @type, @scope, @status, @startDate, @endDate, @lead)`);
+      for (const e of sample.engagements) insE.run({ endDate: null, ...e, scope: JSON.stringify(e.scope) });
+      const insF = db.prepare(`INSERT INTO findings (id, engagement_id, title, severity, cvss, cwe, affected, status, recommendation, discovered_at)
+        VALUES (@id, @engagementId, @title, @severity, @cvss, @cwe, @affected, @status, @recommendation, @discoveredAt)`);
+      for (const f of sample.findings) insF.run({ cwe: null, ...f });
+    }
+  })();
+}
 
 /** Demo SOC alerts used when no SIEM/EDR MCP connector is configured. */
 export function demoAlerts(): SocAlert[] {

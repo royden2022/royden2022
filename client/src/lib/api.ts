@@ -2,13 +2,16 @@ import { useCallback, useEffect, useState } from "react";
 
 export type Severity = "critical" | "high" | "medium" | "low" | "info";
 
-const token = () => localStorage.getItem("rhr_api_token") ?? "";
+/** Fired when the API says the session is gone, so the app can return to the login screen. */
+export const UNAUTHORIZED_EVENT = "rhr:unauthorized";
 
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(`/api${path}`, {
     ...init,
-    headers: { "Content-Type": "application/json", ...(token() ? { Authorization: `Bearer ${token()}` } : {}), ...init.headers },
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json", ...init.headers },
   });
+  if (res.status === 401 && !path.startsWith("/auth/login")) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
   if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? res.statusText);
   return res.status === 204 ? (undefined as T) : res.json();
 }
@@ -17,7 +20,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
 export function useApi<T>(path: string, pollMs?: number) {
   const [data, setData] = useState<T>();
   const [error, setError] = useState<string>();
-  const load = useCallback(() => api<T>(path).then(setData, (e: Error) => setError(e.message)), [path]);
+  const load = useCallback(() => api<T>(path).then((d) => (setData(d), setError(undefined)), (e: Error) => setError(e.message)), [path]);
   useEffect(() => {
     load();
     if (!pollMs) return;
@@ -28,5 +31,5 @@ export function useApi<T>(path: string, pollMs?: number) {
 }
 
 export const SEVERITIES: Severity[] = ["critical", "high", "medium", "low", "info"];
-export const fmtDate = (s?: string) => (s ? new Date(s).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "—");
+export const fmtDate = (s?: string | null) => (s ? new Date(s).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "—");
 export const label = (s: string) => s.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
