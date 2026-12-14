@@ -4,7 +4,7 @@ import { useApi } from "../lib/api";
 
 interface OverviewData {
   risk: { open: number; byLevel: Record<string, number> };
-  soc: { mode: "demo" | "live"; activeAlerts: number; bySeverity: Record<string, number>; connectors: { id: string; name: string; category: string; state: string }[] };
+  soc: { mode: "demo" | "live" | "training"; scenario: string | null; activeAlerts: number; bySeverity: Record<string, number>; connectors: { id: string; name: string; category: string; state: string }[] };
   vapt: { activeEngagements: number; openFindings: number; bySeverity: Record<string, number> };
 }
 
@@ -23,7 +23,7 @@ export default function Overview() {
 
       <div className="grid stats">
         <Stat label="Open risks" value={data.risk.open} sub={`${(data.risk.byLevel.critical ?? 0) + (data.risk.byLevel.high ?? 0)} high or critical`} />
-        <Stat label="Active SOC alerts" value={data.soc.activeAlerts} sub={data.soc.mode === "demo" ? "Demo data — no live connectors" : `${connected} connector(s) live`} />
+        <Stat label="Active SOC alerts" value={data.soc.activeAlerts} sub={data.soc.mode === "training" ? `Training: ${data.soc.scenario}` : data.soc.mode === "demo" ? "Demo data — no live connectors" : `${connected} connector(s) live`} />
         <Stat label="Active engagements" value={data.vapt.activeEngagements} sub="VAPT & penetration tests" />
         <Stat label="Open findings" value={data.vapt.openFindings} sub={`${data.vapt.bySeverity.critical ?? 0} critical`} />
       </div>

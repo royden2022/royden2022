@@ -4,7 +4,7 @@ dist/
 .env.*
 !.env.example
 server/connectors.json
-server/data/*.db
+server/data/
 *.log
 .DS_Store
 *.tsbuildinfo
