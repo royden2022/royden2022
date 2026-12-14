@@ -107,15 +107,75 @@ const MIGRATIONS: string[] = [
   ALTER TABLE findings ADD COLUMN evidence TEXT NOT NULL DEFAULT '';
   ALTER TABLE engagements ADD COLUMN summary TEXT NOT NULL DEFAULT '';
   `,
+  // v3: training (instructor/trainee roles, scenarios, exercises), CVSS vectors, AI tutor cache
+  `
+  CREATE TABLE users_new (
+    id TEXT PRIMARY KEY,
+    email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    name TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('admin','instructor','risk_assessor','soc_analyst','pentester','trainee','viewer')),
+    active INTEGER NOT NULL DEFAULT 1,
+    must_change_password INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    last_login_at TEXT
+  );
+  INSERT INTO users_new SELECT id, email, name, password_hash, role, active, must_change_password, created_at, last_login_at FROM users;
+  DROP TABLE users;
+  ALTER TABLE users_new RENAME TO users;
+
+  ALTER TABLE findings ADD COLUMN cvss_vector TEXT;
+
+  -- Alerts injected by a training scenario (shown in the SOC dashboard instead of demo data).
+  CREATE TABLE training_alerts (
+    id TEXT PRIMARY KEY,
+    source_name TEXT NOT NULL,
+    category TEXT NOT NULL,
+    title TEXT NOT NULL,
+    severity TEXT NOT NULL,
+    host TEXT,
+    user TEXT,
+    mitre_tactic TEXT,
+    status TEXT NOT NULL,
+    timestamp TEXT NOT NULL
+  );
+  CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+
+  CREATE TABLE exercise_attempts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    exercise_id TEXT NOT NULL,
+    answers TEXT NOT NULL,
+    score REAL NOT NULL,
+    max_score REAL NOT NULL,
+    submitted_at TEXT NOT NULL
+  );
+  CREATE INDEX attempts_user ON exercise_attempts(user_id);
+
+  CREATE TABLE ai_cache (key TEXT PRIMARY KEY, text TEXT NOT NULL, created_at TEXT NOT NULL);
+  `,
 ];
 
-// Apply pending migrations, tracked by SQLite's user_version.
+// Apply pending migrations, tracked by SQLite's user_version. Foreign keys are switched off while
+// migrating (it cannot change inside a transaction) so table rebuilds don't cascade, then verified.
 const current = db.pragma("user_version", { simple: true }) as number;
-for (let v = current; v < MIGRATIONS.length; v++) {
-  db.transaction(() => {
-    db.exec(MIGRATIONS[v]);
-    db.pragma(`user_version = ${v + 1}`);
-  })();
+if (current < MIGRATIONS.length) {
+  db.pragma("foreign_keys = OFF");
+  for (let v = current; v < MIGRATIONS.length; v++) {
+    db.transaction(() => {
+      db.exec(MIGRATIONS[v]);
+      const broken = db.pragma("foreign_key_check") as unknown[];
+      if (broken.length) throw new Error(`Migration ${v + 1} broke ${broken.length} foreign key(s)`);
+      db.pragma(`user_version = ${v + 1}`);
+    })();
+  }
+  db.pragma("foreign_keys = ON");
 }
+
+export const getSetting = (key: string) => (db.prepare("SELECT value FROM settings WHERE key = ?").get(key) as { value: string } | undefined)?.value;
+export const setSetting = (key: string, value: string | null) =>
+  value === null
+    ? db.prepare("DELETE FROM settings WHERE key = ?").run(key)
+    : db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, value);
 
 export const now = () => new Date().toISOString();

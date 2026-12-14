@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { api, UNAUTHORIZED_EVENT } from "./api";
 
-export type Role = "admin" | "risk_assessor" | "soc_analyst" | "pentester" | "viewer";
-export type Permission = "risk:write" | "soc:write" | "vapt:write" | "connectors:manage" | "users:manage" | "audit:read";
+export type Role = "admin" | "instructor" | "risk_assessor" | "soc_analyst" | "pentester" | "trainee" | "viewer";
+export type Permission = "risk:write" | "soc:write" | "vapt:write" | "connectors:manage" | "users:manage" | "audit:read" | "training:manage" | "training:take";
 
 export interface User {
   id: string;
@@ -15,9 +15,11 @@ export interface User {
 
 export const ROLE_LABELS: Record<Role, string> = {
   admin: "Administrator",
+  instructor: "Instructor",
   risk_assessor: "Risk Assessor",
   soc_analyst: "SOC Analyst",
   pentester: "Penetration Tester",
+  trainee: "Trainee",
   viewer: "Viewer (read-only)",
 };
 

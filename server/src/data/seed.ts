@@ -63,9 +63,10 @@ sample.findings.push(
   f(e2.id, "IDOR on document download", "high", 8.1, "/documents/{id}", "CWE-639", "Enforce object-level authorization checks", "open", 1),
 );
 
-export function seedDemoData() {
-  if (process.env.RHR_SEED_DEMO === "false") return;
-  const count = (t: string) => (db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get() as { n: number }).n;
+/** Seed sample data into empty tables. With force, insert regardless (used by "Reset demo data" after clearing). */
+export function seedDemoData(force = false) {
+  if (!force && process.env.RHR_SEED_DEMO === "false") return;
+  const count = (t: string) => (force ? 0 : (db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get() as { n: number }).n);
   db.transaction(() => {
     if (count("risks") === 0) {
       const ins = db.prepare(`INSERT INTO risks (id, title, asset, category, likelihood, impact, owner, status, treatment, due_date, created_at)

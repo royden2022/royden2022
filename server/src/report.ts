@@ -357,6 +357,7 @@ export function renderEngagementReport(eng: Engagement, rawFindings: Finding[], 
       doc.y = y + hh + 16;
       keyValues([
         ["CVSS v3.1 score", `${f.cvss.toFixed(1)} (${SEV[f.severity].label})`],
+        ...(f.cvssVector ? ([["CVSS vector", f.cvssVector]] as [string, string][]) : []),
         ["CWE", f.cwe || "-"],
         ["Affected", f.affected],
         ["Status", STATUS_LABEL[f.status]],

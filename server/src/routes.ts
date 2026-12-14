@@ -5,6 +5,11 @@ import { db, now } from "./data/db.js";
 import { demoAlerts, riskLevel, riskScore } from "./data/seed.js";
 import { connectors } from "./mcp/connectorManager.js";
 import { renderEngagementReport } from "./report.js";
+import { scoreVector } from "./cvss.js";
+import { training } from "./training/routes.js";
+import { ai } from "./ai.js";
+import { activeScenarioId } from "./training/service.js";
+import { scenarioById } from "./training/content.js";
 import {
   audit, clearLoginFailures, createSession, destroySession, destroyUserSessions, dummyVerify, hashPassword, loginLocked,
   passwordProblem, readCookie, recordLoginFailure, requireAuth, requirePermission, ROLE_PERMISSIONS, ROLES, SESSION_COOKIE,
@@ -33,7 +38,7 @@ const toEngagement = (r: Row): Engagement => ({
 });
 const toFinding = (r: Row): Finding => ({
   id: r.id as string, engagementId: r.engagement_id as string, title: r.title as string, severity: r.severity as Severity,
-  cvss: r.cvss as number, cwe: (r.cwe as string) ?? undefined, affected: r.affected as string, status: r.status as Finding["status"],
+  cvss: r.cvss as number, cvssVector: (r.cvss_vector as string) ?? undefined, cwe: (r.cwe as string) ?? undefined, affected: r.affected as string, status: r.status as Finding["status"],
   recommendation: r.recommendation as string, description: (r.description as string) ?? "", evidence: (r.evidence as string) ?? "",
   discoveredAt: r.discovered_at as string,
 });
@@ -80,6 +85,8 @@ api.post("/auth/login", async (req, res) => {
 api.use(requireAuth);
 
 api.get("/auth/me", (req, res) => res.json(req.user));
+api.use("/training", training);
+api.use("/ai", ai);
 
 api.post("/auth/logout", (req, res) => {
   destroySession(readCookie(req, SESSION_COOKIE));
@@ -164,16 +171,28 @@ api.get("/audit", requirePermission("audit:read"), (req, res) => {
 // =====================================================================
 // Overview
 // =====================================================================
-async function getAlerts(): Promise<{ mode: "demo" | "live"; alerts: SocAlert[] }> {
-  const alerts = connectors.hasLiveConnectors ? await connectors.fetchAlerts() : demoAlerts();
+type AlertMode = "demo" | "live" | "training";
+const toTrainingAlert = (r: Row): SocAlert => ({
+  id: r.id as string, source: "training", sourceName: r.source_name as string, category: r.category as SocAlert["category"], title: r.title as string,
+  severity: r.severity as Severity, host: (r.host as string) ?? undefined, user: (r.user as string) ?? undefined,
+  mitreTactic: (r.mitre_tactic as string) ?? undefined, status: r.status as SocAlert["status"], timestamp: r.timestamp as string,
+});
+
+/** Training scenario alerts take the place of demo data; live connector alerts are always included when connected. */
+async function getAlerts(): Promise<{ mode: AlertMode; scenario: string | null; alerts: SocAlert[] }> {
+  const scenarioId = activeScenarioId();
+  const live = connectors.hasLiveConnectors ? await connectors.fetchAlerts() : [];
+  const scenarioAlerts = scenarioId ? (db.prepare("SELECT * FROM training_alerts").all() as Row[]).map(toTrainingAlert) : [];
+  const mode: AlertMode = scenarioId ? "training" : connectors.hasLiveConnectors ? "live" : "demo";
+  const alerts = [...scenarioAlerts, ...live, ...(mode === "demo" ? demoAlerts() : [])];
   // Overlay triage status stored locally (alerts themselves live in the SIEM/EDR).
   const triage = new Map((db.prepare("SELECT alert_id, status FROM alert_triage").all() as { alert_id: string; status: SocAlert["status"] }[]).map((t) => [t.alert_id, t.status]));
   for (const a of alerts) a.status = triage.get(a.id) ?? a.status;
-  return { mode: connectors.hasLiveConnectors ? "live" : "demo", alerts };
+  return { mode, scenario: scenarioId ? (scenarioById(scenarioId)?.title ?? scenarioId) : null, alerts };
 }
 
 api.get("/overview", async (_req, res) => {
-  const { mode, alerts } = await getAlerts();
+  const { mode, scenario, alerts } = await getAlerts();
   const openRisks = allRisks().filter((r) => r.status !== "closed");
   const openFindings = allFindings().filter((f) => f.status !== "remediated");
   const { n: activeEngagements } = db.prepare("SELECT COUNT(*) AS n FROM engagements WHERE status != 'completed'").get() as { n: number };
@@ -181,6 +200,7 @@ api.get("/overview", async (_req, res) => {
     risk: { open: openRisks.length, byLevel: countBy(openRisks, (r) => riskLevel(riskScore(r))) },
     soc: {
       mode,
+      scenario,
       activeAlerts: alerts.filter((a) => !["resolved", "false_positive"].includes(a.status)).length,
       bySeverity: countBy(alerts, (a) => a.severity),
       connectors: connectors.list().map(({ id, name, category, state }) => ({ id, name, category, state })),
@@ -235,9 +255,9 @@ api.delete("/risks/:id", requirePermission("risk:write"), (req, res) => {
 // SOC
 // =====================================================================
 api.get("/soc/alerts", async (_req, res) => {
-  const { mode, alerts } = await getAlerts();
+  const { mode, scenario, alerts } = await getAlerts();
   alerts.sort((a, b) => SEV_ORDER.indexOf(a.severity) - SEV_ORDER.indexOf(b.severity) || b.timestamp.localeCompare(a.timestamp));
-  res.json({ mode, alerts });
+  res.json({ mode, scenario, alerts });
 });
 api.patch("/soc/alerts/:id", requirePermission("soc:write"), (req, res) => {
   const id = param(req, "id");
@@ -279,6 +299,7 @@ const FindingInput = z.object({
   title: z.string().min(3).max(300),
   severity: z.enum(["critical", "high", "medium", "low", "info"]),
   cvss: z.coerce.number().min(0).max(10),
+  cvssVector: z.string().max(120).optional().transform((v) => v || undefined),
   cwe: z.string().max(40).optional().transform((v) => v || undefined),
   affected: z.string().min(1).max(500),
   status: z.enum(["open", "remediated", "retest", "risk_accepted"]).default("open"),
@@ -286,7 +307,14 @@ const FindingInput = z.object({
   description: z.string().max(10000).default(""),
   evidence: z.string().max(20000).default(""),
 });
-const FINDING_COLS = { title: "title", severity: "severity", cvss: "cvss", cwe: "cwe", affected: "affected", status: "status", recommendation: "recommendation", description: "description", evidence: "evidence" };
+/** A CVSS vector, when given, is authoritative: score and severity are recomputed from it. */
+function applyVector<T extends { cvssVector?: string; cvss?: number; severity?: string }>(f: T): T {
+  if (!f.cvssVector) return f;
+  const scored = scoreVector(f.cvssVector);
+  if (!scored) throw new z.ZodError([{ code: "custom", path: ["cvssVector"], message: "Not a valid CVSS v3.1 base vector" }]);
+  return { ...f, cvssVector: scored.vector, cvss: scored.score, severity: scored.severity };
+}
+const FINDING_COLS = { cvssVector: "cvss_vector", title: "title", severity: "severity", cvss: "cvss", cwe: "cwe", affected: "affected", status: "status", recommendation: "recommendation", description: "description", evidence: "evidence" };
 
 api.get("/engagements", (_req, res) => {
   const findings = allFindings();
@@ -339,16 +367,16 @@ api.get("/findings", (req, res) => {
 api.post("/engagements/:id/findings", requirePermission("vapt:write"), (req, res) => {
   const engagementId = param(req, "id");
   if (!db.prepare("SELECT 1 FROM engagements WHERE id = ?").get(engagementId)) return void res.status(404).json({ error: "Engagement not found" });
-  const f = FindingInput.parse(req.body);
+  const f = applyVector(FindingInput.parse(req.body));
   const id = randomUUID();
-  db.prepare(`INSERT INTO findings (id, engagement_id, title, severity, cvss, cwe, affected, status, recommendation, description, evidence, discovered_at, created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-    .run(id, engagementId, f.title, f.severity, f.cvss, f.cwe ?? null, f.affected, f.status, f.recommendation, f.description, f.evidence, now(), req.user!.id);
+  db.prepare(`INSERT INTO findings (id, engagement_id, title, severity, cvss, cvss_vector, cwe, affected, status, recommendation, description, evidence, discovered_at, created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+    .run(id, engagementId, f.title, f.severity, f.cvss, f.cvssVector ?? null, f.cwe ?? null, f.affected, f.status, f.recommendation, f.description, f.evidence, now(), req.user!.id);
   audit(req, "finding_created", "finding", id, { title: f.title, severity: f.severity });
   res.status(201).json(toFinding(db.prepare("SELECT * FROM findings WHERE id = ?").get(id) as Row));
 });
 api.patch("/findings/:id", requirePermission("vapt:write"), (req, res) => {
   const id = param(req, "id");
-  const patch = FindingInput.partial().parse(req.body);
+  const patch = applyVector(FindingInput.partial().parse(req.body));
   if (!updateRow("findings", id, patch, FINDING_COLS) && !db.prepare("SELECT 1 FROM findings WHERE id = ?").get(id)) return void res.status(404).json({ error: "Not found" });
   audit(req, "finding_updated", "finding", id, patch);
   res.json(toFinding(db.prepare("SELECT * FROM findings WHERE id = ?").get(id) as Row));

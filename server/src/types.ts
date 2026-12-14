@@ -54,6 +54,8 @@ export interface Finding {
   title: string;
   severity: Severity;
   cvss: number;
+  /** CVSS v3.1 vector; when present, cvss and severity are computed from it. */
+  cvssVector?: string;
   cwe?: string;
   affected: string;
   status: "open" | "remediated" | "retest" | "risk_accepted";

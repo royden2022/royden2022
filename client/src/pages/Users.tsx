@@ -17,10 +17,12 @@ interface UserRow {
 const ROLES = Object.keys(ROLE_LABELS) as Role[];
 const ROLE_SCOPE: Record<Role, string> = {
   admin: "Everything, including users, connectors and the audit log",
+  instructor: "Runs training: loads scenarios, resets demo data, sees everyone's results; can edit all services",
   risk_assessor: "Create and update risks",
   soc_analyst: "Triage SOC alerts",
   pentester: "Manage VAPT engagements and findings",
-  viewer: "Read-only access to all dashboards",
+  trainee: "Takes training exercises; read-only access to dashboards",
+  viewer: "Read-only access to all dashboards (can also take exercises)",
 };
 
 export default function Users() {

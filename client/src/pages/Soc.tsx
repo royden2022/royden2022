@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { Card, SeverityBars, SevBadge, Stat, StatusPill } from "../components/ui";
 import { api, fmtDate, label, SEVERITIES, useApi, type Severity } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { AiExplain } from "../components/AiExplain";
 
 const ALERT_STATUS = ["new", "triaging", "escalated", "resolved", "false_positive"];
 
@@ -19,7 +20,7 @@ interface Alert {
 }
 
 export default function Soc() {
-  const { data, error, reload } = useApi<{ mode: "demo" | "live"; alerts: Alert[] }>("/soc/alerts", 15_000);
+  const { data, error, reload } = useApi<{ mode: "demo" | "live" | "training"; scenario: string | null; alerts: Alert[] }>("/soc/alerts", 15_000);
   const [sev, setSev] = useState<Severity | "all">("all");
   const [cat, setCat] = useState<"all" | "siem" | "edr">("all");
   const { can } = useAuth();
@@ -43,6 +44,11 @@ export default function Soc() {
         <button onClick={reload}>Refresh</button>
       </div>
 
+      {data?.mode === "training" && (
+        <div className="banner training">
+          Training scenario in progress: <b>{data.scenario}</b>. These alerts are simulated for the exercise. See the <Link to="/training">Training Center</Link>.
+        </div>
+      )}
       {data?.mode === "demo" && (
         <div className="banner">
           Showing <b>demo data</b> — no SIEM/EDR connector is connected. Configure one on the <Link to="/connectors">Connectors</Link> page.
@@ -88,7 +94,10 @@ export default function Soc() {
               {filtered.map((a) => (
                 <tr key={a.id}>
                   <td><SevBadge sev={a.severity} /></td>
-                  <td>{a.title}</td>
+                  <td>
+                    <div>{a.title}</div>
+                    <AiExplain compact kind="alert" id={a.id} alert={{ title: a.title, severity: a.severity, sourceName: a.sourceName, category: a.category, host: a.host, mitreTactic: a.mitreTactic }} />
+                  </td>
                   <td><span className="tag">{a.category.toUpperCase()}</span> {a.sourceName}</td>
                   <td className="mono">{a.host ?? "—"}</td>
                   <td>{a.mitreTactic ?? "—"}</td>

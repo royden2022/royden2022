@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Card, SevBadge, StatusPill } from "../components/ui";
 import { api, label, useApi, type Severity } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { AiExplain } from "../components/AiExplain";
 
 interface Risk {
   id: string;
@@ -137,7 +138,7 @@ export default function RiskAssessment() {
             <tbody>
               {visible.map((r) => (
                 <tr key={r.id}>
-                  <td><div>{r.title}</div><div className="muted small">{r.treatment}</div></td>
+                  <td><div>{r.title}</div><div className="muted small">{r.treatment}</div><AiExplain compact kind="risk" id={r.id} /></td>
                   <td>{r.asset}</td>
                   <td>{r.category}</td>
                   <td className="num">{r.likelihood}</td>

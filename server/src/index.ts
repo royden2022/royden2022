@@ -9,6 +9,8 @@ import { seedDemoData } from "./data/seed.js";
 import { bootstrapAdmin } from "./auth.js";
 import { api } from "./routes.js";
 import { connectors } from "./mcp/connectorManager.js";
+import { GCS_BUCKET, uploadSnapshot } from "./gcs.js";
+import { tmpdir } from "node:os";
 
 const PORT = Number(process.env.PORT ?? 4000);
 const CONNECTORS_FILE = process.env.RHR_CONNECTORS_FILE ?? "./connectors.json";
@@ -58,11 +60,33 @@ await bootstrapAdmin();
 // Drop expired sessions hourly.
 setInterval(() => db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(new Date().toISOString()), 3_600_000).unref();
 
+// Cloud Storage backup (Cloud Run): snapshot every few minutes when something changed, and on shutdown.
+let lastBackedUp = -1;
+async function backupNow(reason: string) {
+  if (!GCS_BUCKET) return;
+  const { n } = db.prepare("SELECT total_changes() AS n").get() as { n: number };
+  if (n === lastBackedUp) return;
+  const snap = path.join(tmpdir(), `rhr-snapshot-${process.pid}.db`);
+  try {
+    await db.backup(snap);
+    await uploadSnapshot(snap);
+    lastBackedUp = n;
+    console.log(`[gcs] Backup uploaded (${reason}).`);
+  } catch (err) {
+    console.error((err as Error).message);
+  }
+}
+if (GCS_BUCKET) {
+  const minutes = Number(process.env.RHR_GCS_BACKUP_MINUTES ?? 2);
+  setInterval(() => void backupNow("scheduled"), minutes * 60_000).unref();
+}
+
 await connectors.load(CONNECTORS_FILE).catch((e) => console.error("[mcp] failed to load connectors:", e.message));
 const server = app.listen(PORT, () => console.log(`RHR SECURITY PLUS API listening on http://localhost:${PORT}`));
 
 for (const sig of ["SIGINT", "SIGTERM"] as const) {
   process.on(sig, async () => {
+    await backupNow(sig); // Cloud Run allows ~10 s after SIGTERM
     await connectors.closeAll();
     server.close(() => {
       db.close();

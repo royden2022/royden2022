@@ -1,0 +1,9 @@
+.git
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+server/data
+server/connectors.json
+**/*.db
+**/.env
+**/.env.*

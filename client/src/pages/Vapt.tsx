@@ -2,6 +2,8 @@ import { Fragment, useState, type FormEvent } from "react";
 import { Card, SeverityBars, SevBadge, StatusPill } from "../components/ui";
 import { api, fmtDate, label, SEVERITIES, useApi, type Severity } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { CvssCalculator } from "../components/CvssCalculator";
+import { AiExplain } from "../components/AiExplain";
 
 interface Engagement {
   id: string;
@@ -23,6 +25,7 @@ interface Finding {
   title: string;
   severity: Severity;
   cvss: number;
+  cvssVector?: string;
   cwe?: string;
   affected: string;
   status: string;
@@ -108,7 +111,10 @@ export default function Vapt() {
         <Card title={`New finding — ${current.name}`}>
           <form className="form" onSubmit={addFinding}>
             <label className="wide">Title<input name="title" required minLength={3} /></label>
-            <label>CVSS v3.1 base score<input type="number" name="cvss" min={0} max={10} step={0.1} required /></label>
+            <div className="wide">
+              <div className="field-label">CVSS v3.1 base score — choose each metric; the score and severity are calculated for you</div>
+              <CvssCalculator />
+            </div>
             <label>CWE<input name="cwe" placeholder="CWE-79" /></label>
             <label className="wide">Affected asset / endpoint<input name="affected" required /></label>
             <label className="wide">Description and impact<textarea name="description" rows={3} /></label>
@@ -190,7 +196,7 @@ export default function Vapt() {
                 <Fragment key={f.id}>
                 <tr>
                   <td><SevBadge sev={f.severity} /></td>
-                  <td className="num"><b>{f.cvss.toFixed(1)}</b></td>
+                  <td className="num" title={f.cvssVector ?? "No vector recorded"}><b>{f.cvss.toFixed(1)}</b></td>
                   <td><div>{f.title}</div><div className="muted small">{f.recommendation}</div></td>
                   <td className="mono">{f.affected}</td>
                   <td>{f.cwe ?? "—"}</td>
@@ -212,6 +218,8 @@ export default function Vapt() {
                 {expanded === f.id && (
                   <tr className="detail-row">
                     <td colSpan={7}>
+                      <AiExplain kind="finding" id={f.id} />
+                      {f.cvssVector && <p className="small"><span className="muted">CVSS vector:</span> <code>{f.cvssVector}</code></p>}
                       {canEdit ? (
                         <form className="form" onSubmit={(e) => saveFinding(e, f.id)}>
                           <label className="wide">Description and impact<textarea name="description" rows={3} defaultValue={f.description} /></label>

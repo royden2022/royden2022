@@ -4,19 +4,24 @@ import type { NextFunction, Request, Response } from "express";
 import { db, now } from "./data/db.js";
 
 // ---------------- Roles & permissions ----------------
-export const ROLES = ["admin", "risk_assessor", "soc_analyst", "pentester", "viewer"] as const;
+export const ROLES = ["admin", "instructor", "risk_assessor", "soc_analyst", "pentester", "trainee", "viewer"] as const;
 export type Role = (typeof ROLES)[number];
 
-export const PERMISSIONS = ["risk:write", "soc:write", "vapt:write", "connectors:manage", "users:manage", "audit:read"] as const;
+export const PERMISSIONS = ["risk:write", "soc:write", "vapt:write", "connectors:manage", "users:manage", "audit:read", "training:manage", "training:take"] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
-/** Every signed-in user can read all dashboards; roles grant write access per service. */
+/**
+ * Every signed-in user can read all dashboards and take training exercises; roles grant write access per service.
+ * Instructors run training sessions: they load scenarios (which replace the working data) and see all results.
+ */
 export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   admin: [...PERMISSIONS],
-  risk_assessor: ["risk:write"],
-  soc_analyst: ["soc:write"],
-  pentester: ["vapt:write"],
-  viewer: [],
+  instructor: ["risk:write", "soc:write", "vapt:write", "training:manage", "training:take"],
+  risk_assessor: ["risk:write", "training:take"],
+  soc_analyst: ["soc:write", "training:take"],
+  pentester: ["vapt:write", "training:take"],
+  trainee: ["training:take"],
+  viewer: ["training:take"],
 };
 
 export interface AuthUser {
