@@ -1,0 +1,52 @@
+{
+  "connectors": [
+    {
+      "id": "mock-siem",
+      "name": "Mock SIEM (local test)",
+      "vendor": "RHR",
+      "category": "siem",
+      "transport": { "type": "stdio", "command": "npx", "args": ["tsx", "examples/mock-siem-mcp.ts"] },
+      "tools": { "alerts": "get_alerts", "alertsArgs": { "limit": 50 } }
+    },
+    {
+      "id": "splunk",
+      "name": "Splunk Enterprise Security",
+      "vendor": "Splunk",
+      "category": "siem",
+      "enabled": false,
+      "transport": {
+        "type": "http",
+        "url": "https://splunk-mcp.internal.example:8443/mcp",
+        "headers": { "Authorization": "Bearer ${SPLUNK_MCP_TOKEN}" }
+      },
+      "tools": { "alerts": "search_notable_events", "alertsArgs": { "earliest": "-24h" } }
+    },
+    {
+      "id": "wazuh",
+      "name": "Wazuh",
+      "vendor": "Wazuh",
+      "category": "siem",
+      "enabled": false,
+      "transport": { "type": "stdio", "command": "wazuh-mcp-server", "args": [], "env": { "WAZUH_API_URL": "${WAZUH_API_URL}", "WAZUH_API_TOKEN": "${WAZUH_API_TOKEN}" } },
+      "tools": { "alerts": "get_alerts" }
+    },
+    {
+      "id": "crowdstrike",
+      "name": "CrowdStrike Falcon",
+      "vendor": "CrowdStrike",
+      "category": "edr",
+      "enabled": false,
+      "transport": { "type": "stdio", "command": "falcon-mcp", "args": [], "env": { "FALCON_CLIENT_ID": "${FALCON_CLIENT_ID}", "FALCON_CLIENT_SECRET": "${FALCON_CLIENT_SECRET}" } },
+      "tools": { "alerts": "falcon_search_detections" }
+    },
+    {
+      "id": "defender",
+      "name": "Microsoft Defender for Endpoint",
+      "vendor": "Microsoft",
+      "category": "edr",
+      "enabled": false,
+      "transport": { "type": "http", "url": "https://defender-mcp.internal.example/mcp", "headers": { "Authorization": "Bearer ${DEFENDER_MCP_TOKEN}" } },
+      "tools": { "alerts": "list_alerts" }
+    }
+  ]
+}
